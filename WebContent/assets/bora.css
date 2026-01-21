@@ -1,0 +1,348 @@
+<%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="java.util.*" %>
+<%@ page import="com.bora.model.Evento" %>
+<%@ page import="com.bora.model.Participante" %>
+<%@ page import="com.bora.model.Gasto" %>
+
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Ver Evento - BORA</title>
+  <link rel="stylesheet" href="<%= request.getContextPath() %>/assets/bora.css">
+</head>
+<body>
+
+<%
+  Evento evento = (Evento) request.getAttribute("evento");
+  List<Participante> participantes = (evento != null && evento.getParticipantes() != null) ? evento.getParticipantes() : new ArrayList<>();
+  List<Gasto> gastos = (evento != null && evento.getGastos() != null) ? evento.getGastos() : new ArrayList<>();
+%>
+
+<div class="container">
+
+  <h1 class="pageTitle">Evento: <%= evento.getNombre() %></h1>
+  <p class="subTitle">
+    Creado por <b><%= evento.getCreadorNombre() %></b> (<%= evento.getCreadorWhatsapp() %>)
+  </p>
+
+  <div class="hr"></div>
+
+  <!-- PARTICIPANTES -->
+  <div class="card">
+    <div class="cardHeader">
+      <div class="cardTitle">Participantes</div>
+      <span class="pill"><%= participantes.size() %> en total</span>
+    </div>
+
+    <div class="cardBody">
+      <div class="grid grid-2">
+
+        <div class="card" style="margin:0;">
+          <div class="cardHeader">
+            <div class="cardTitle">Pagan TODO</div>
+            <span class="pill">comida + alcohol</span>
+          </div>
+          <div class="cardBody">
+            <ul class="list">
+              <%
+                boolean hayTodo = false;
+                for (Participante p : participantes) {
+                  if (p.isPagaAlcohol()) {
+                    hayTodo = true;
+              %>
+                <li><b><%= p.getNombre() %></b> <span class="muted">(<%= p.getWhatsapp() %>)</span></li>
+              <%
+                  }
+                }
+                if (!hayTodo) {
+              %>
+                <li class="muted">No hay participantes.</li>
+              <% } %>
+            </ul>
+          </div>
+        </div>
+
+        <div class="card" style="margin:0;">
+          <div class="cardHeader">
+            <div class="cardTitle">Solo comida</div>
+            <span class="pill">sin alcohol</span>
+          </div>
+          <div class="cardBody">
+            <ul class="list">
+              <%
+                boolean haySolo = false;
+                for (Participante p : participantes) {
+                  if (!p.isPagaAlcohol()) {
+                    haySolo = true;
+              %>
+                <li><b><%= p.getNombre() %></b> <span class="muted">(<%= p.getWhatsapp() %>)</span></li>
+              <%
+                  }
+                }
+                if (!haySolo) {
+              %>
+                <li class="muted">No hay participantes.</li>
+              <% } %>
+            </ul>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="mt16"></div>
+
+      <div class="card" style="margin:0;">
+        <div class="cardHeader">
+          <div class="cardTitle">Cambiar mi participación</div>
+          <span class="pill">podés cambiar cuando quieras</span>
+        </div>
+        <div class="cardBody">
+          <form action="<%= request.getContextPath() %>/eventos/participacion" method="post">
+            <input type="hidden" name="eventoId" value="<%= evento.getId() %>">
+
+            <div class="grid grid-3">
+              <div>
+                <label class="label">Mi WhatsApp</label>
+                <input class="input" type="text" name="whatsapp" placeholder="5989..." required>
+              </div>
+
+              <div>
+                <label class="label">Quiero pagar</label>
+                <select class="select" name="pagaAlcohol" required>
+                  <option value="true">TODO (comida + alcohol)</option>
+                  <option value="false">Solo comida (no alcohol)</option>
+                </select>
+              </div>
+
+              <div style="align-self:end;">
+                <button class="btn" type="submit">💾 Guardar</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- GASTOS -->
+  <div class="card">
+    <div class="cardHeader">
+      <div class="cardTitle">Gastos</div>
+      <span class="pill"><%= gastos.size() %> cargados</span>
+    </div>
+
+    <div class="cardBody">
+      <% if (gastos.isEmpty()) { %>
+        <p class="muted">No hay gastos todavía.</p>
+      <% } else { %>
+        <ul class="list">
+          <% for (Gasto g : gastos) { %>
+            <li>
+              <b><%= g.getPagadorNombre() %></b>
+              <span class="muted">— $<%= String.format("%.2f", g.getMonto()) %> — <%= g.getTipo() %></span>
+              <% if (g.getDescripcion() != null && !g.getDescripcion().trim().isEmpty()) { %>
+                <span class="muted">— <%= g.getDescripcion() %></span>
+              <% } %>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+
+      <div class="mt16 rowActions">
+        <a class="btn" href="<%= request.getContextPath() %>/gastos/nuevo?eventoId=<%= evento.getId() %>">➕ Agregar gasto</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESUMEN / SALDOS -->
+  <%
+    double totalGeneral = 0;
+    double totalAlcohol = 0;
+    double totalGastado = 0;
+
+    Map<String, Double> pagoPorWpp = new HashMap<>();
+
+    for (Gasto g : gastos) {
+      totalGastado += g.getMonto();
+
+      if (Gasto.TIPO_ALCOHOL.equalsIgnoreCase(g.getTipo())) totalAlcohol += g.getMonto();
+      else totalGeneral += g.getMonto();
+
+      String w = (g.getPagadorWhatsapp() == null) ? "" : g.getPagadorWhatsapp();
+      pagoPorWpp.put(w, pagoPorWpp.getOrDefault(w, 0.0) + g.getMonto());
+    }
+
+    int cantParticipantes = participantes.size();
+    int cantTomadores = 0;
+    for (Participante p : participantes) if (p.isPagaAlcohol()) cantTomadores++;
+
+    double shareGeneral = (cantParticipantes == 0) ? 0 : (totalGeneral / cantParticipantes);
+    double shareAlcohol = (cantTomadores == 0) ? 0 : (totalAlcohol / cantTomadores);
+
+    StringBuilder resumenWpp = new StringBuilder();
+    resumenWpp.append("BORA ✅ ").append(evento.getNombre()).append("\\n");
+    resumenWpp.append("Total: $").append(String.format("%.2f", totalGastado)).append("\\n");
+    resumenWpp.append("Comida: $").append(String.format("%.2f", shareGeneral)).append(" c/u");
+    if (cantTomadores > 0) {
+      resumenWpp.append(" | Alcohol: $").append(String.format("%.2f", shareAlcohol)).append(" c/tomador");
+    }
+    resumenWpp.append("\\n\\n");
+
+    for (Participante p : participantes) {
+      String w = p.getWhatsapp();
+      double pago = pagoPorWpp.getOrDefault(w, 0.0);
+
+      double comida = shareGeneral;
+      double alcohol = p.isPagaAlcohol() ? shareAlcohol : 0.0;
+      double leToca = comida + alcohol;
+      double saldo = pago - leToca;
+      double abs = Math.abs(saldo);
+
+      resumenWpp.append(p.getNombre()).append(": pagó $").append(String.format("%.2f", pago))
+               .append(" | le corresponde $").append(String.format("%.2f", leToca))
+               .append(" (comida $").append(String.format("%.2f", comida))
+               .append(", alcohol $").append(String.format("%.2f", alcohol)).append(") | ");
+
+      if (saldo > 0.009) resumenWpp.append("le tienen que pagar $").append(String.format("%.2f", abs));
+      else if (saldo < -0.009) resumenWpp.append("debe pagar $").append(String.format("%.2f", abs));
+      else resumenWpp.append("OK");
+
+      resumenWpp.append("\\n");
+    }
+  %>
+
+  <div class="card">
+    <div class="cardHeader">
+      <div class="cardTitle">Resumen / Saldos</div>
+      <span class="pill">comida + alcohol</span>
+    </div>
+
+    <div class="cardBody">
+      <div class="grid grid-3">
+        <div class="card" style="margin:0;">
+          <div class="cardBody">
+            <div class="muted">Total comida</div>
+            <div style="font-size:22px;font-weight:800;">$<%= String.format("%.2f", totalGeneral) %></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin:0;">
+          <div class="cardBody">
+            <div class="muted">Total alcohol</div>
+            <div style="font-size:22px;font-weight:800;">$<%= String.format("%.2f", totalAlcohol) %></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin:0;">
+          <div class="cardBody">
+            <div class="muted">Total gastado</div>
+            <div style="font-size:22px;font-weight:800;">$<%= String.format("%.2f", totalGastado) %></div>
+          </div>
+        </div>
+      </div>
+
+      <p class="mt12 muted">
+        👉 La comida se divide entre todos. <br>
+        👉 El alcohol solo entre quienes pagan TODO.
+      </p>
+
+      <div class="mt12"></div>
+
+      <div class="tableWrap">
+        <table class="table">
+          <tr>
+            <th>Nombre</th>
+            <th>Pagó</th>
+            <th>Comida</th>
+            <th>Alcohol</th>
+            <th>Le corresponde</th>
+            <th>Resultado</th>
+          </tr>
+
+          <%
+            for (Participante p : participantes) {
+              String w = p.getWhatsapp();
+              double pago = pagoPorWpp.getOrDefault(w, 0.0);
+
+              double comida = shareGeneral;
+              double alcohol = p.isPagaAlcohol() ? shareAlcohol : 0.0;
+
+              double leToca = comida + alcohol;
+              double saldo = pago - leToca;
+              double abs = Math.abs(saldo);
+          %>
+            <tr>
+              <td><b><%= p.getNombre() %></b><div class="muted"><%= p.getWhatsapp() %></div></td>
+              <td>$<%= String.format("%.2f", pago) %></td>
+              <td>$<%= String.format("%.2f", comida) %></td>
+              <td>$<%= String.format("%.2f", alcohol) %></td>
+              <td><b>$<%= String.format("%.2f", leToca) %></b></td>
+              <td>
+                <%
+                  if (saldo > 0.009) {
+                %>
+                  <span class="badgeOk">Le tienen que pagar $<%= String.format("%.2f", abs) %></span>
+                <%
+                  } else if (saldo < -0.009) {
+                %>
+                  <span class="badgeBad">Debe pagar $<%= String.format("%.2f", abs) %></span>
+                <%
+                  } else {
+                %>
+                  <span class="badgeOk">OK</span>
+                <%
+                  }
+                %>
+              </td>
+            </tr>
+          <% } %>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- INVITAR -->
+  <%
+    String linkInvitacion = request.getScheme() + "://" + request.getServerName() + ":" + request.getServerPort()
+        + request.getContextPath() + "/eventos/invitacion?id=" + evento.getId();
+
+    String textoWpp = resumenWpp.toString() + "\\nLink para sumarse: " + linkInvitacion;
+  %>
+
+  <div class="card">
+    <div class="cardHeader">
+      <div class="cardTitle">Invitar</div>
+      <span class="pill">WhatsApp</span>
+    </div>
+
+    <div class="cardBody">
+      <div class="grid grid-2">
+        <div>
+          <label class="label">Link para compartir</label>
+          <input class="input" type="text" value="<%= linkInvitacion %>" readonly>
+          <div class="mt12 rowActions">
+            <a class="btn" target="_blank"
+               href="https://wa.me/?text=<%= java.net.URLEncoder.encode(textoWpp, "UTF-8") %>">
+              📲 Enviar resumen + link
+            </a>
+          </div>
+        </div>
+
+        <div>
+          <label class="label">Resumen (copiar/pegar)</label>
+          <textarea class="textarea" readonly><%= textoWpp.replace("\\n", "\n") %></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mt16 rowActions">
+    <a class="btn secondary" href="<%= request.getContextPath() %>/eventos">← Volver a eventos</a>
+  </div>
+
+</div>
+
+</body>
+</html>
